@@ -1,0 +1,35 @@
+# Ideas for This Dotfiles Repo
+
+- [x] Create a config file and config command that manages variables for all the projects that we are going to build
+- [ ] Add a command that git clones all my git repos to the $CODE_FOLDER (usually /Users/emma/Code)
+
+- [ ] Add a bootstrap script (idempotent) that installs Homebrew, taps, and core CLI tools, with a dry-run mode.
+- [ ] Create a Brewfile or package manifest so machines can be rebuilt with a single install command.
+- [ ] Wire up shell setup (zsh/fish) with a lean prompt, fzf/ripgrep helpers, completions, and sane defaults.
+- [ ] Define consistent editor configs (Neovim/VS Code) including formatter/linter defaults and language-specific snippets.
+- [ ] Introduce terminal ergonomics: tmux sessionizer, keybindings, themes, and clipboard integration for macOS/Linux.
+- [ ] Harden git defaults (gpg signing, diff/merge tools, aliases, safety rails) plus a script to register SSH keys.
+- [ ] Add macOS defaults/Windows WSL tweaks to set system preferences, fonts, and input settings automatically.
+- [ ] Provide secrets handling guidance (age/sops) and a template for `.env.local` with gitignore protections.
+- [ ] Include a scheduled update helper (e.g., `dotfiles update`) to pull changes, prune packages, and clean caches.
+- [ ] Add docs/tests for the bootstrap flow so changes can be validated in CI or a lightweight container.
+- [ ] Add a dotfile manager workflow (stow/chezmoi) to orchestrate symlinks safely and idempotently.
+- [ ] Provide a font installer for Nerd Fonts/JetBrains Mono plus importable terminal profiles.
+- [ ] Build per-language runtime tooling via asdf/pyenv/nodenv with default global versions.
+- [ ] Set up container tooling defaults: Docker/Colima resource limits, buildx, and registry auth helpers.
+- [ ] Add a "doctor" command to verify required tools/versions and highlight config drift.
+- [ ] Offer a minimal headless/server bootstrap with SSH hardening and basic packages.
+- [ ] Configure prompt/theme sync across shells, tmux, and editors for consistent colors.
+- [ ] Add Git credential helpers (Keychain/1Password) and guidance on rotating tokens/keys.
+- [ ] Include a sample CI workflow to lint dotfiles (shellcheck/shfmt), validate symlinks, and run smoke tests.
+- [ ] Supply `bin/` utilities: quick note capture, project switcher, URL opener, and port killer.
+- [ ] Document repo layout, how to add new configs, and contribution/testing guidelines.
+- [ ] Add per-environment overrides (work/personal) with `.local` includes and a merge strategy.
+- [ ] Provide optional TUI menus (gum/whiptail) for choosing components during bootstrap.
+- [ ] Add scripts to import/export iTerm/Kitty/WezTerm profiles and color schemes.
+- [ ] Configure cloud CLI defaults (AWS/GCP/Azure) with secure credential locations and MFA hints.
+- [ ] Include tmux session restore (resurrect-style) or a simple persistence helper.
+- [ ] Add periodic cleanup tasks (launchd/cron) for caches, `node_modules`, and old pyenv versions.
+- [ ] Provide a light/dark theme toggler that updates terminal/editor/tmux colors together.
+- [ ] Add a logging/debug mode for bootstrap to emit traces and aid troubleshooting.
+- [ ] Create a "new machine day 1" checklist with links to any manual installs that remain.
