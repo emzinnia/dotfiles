@@ -1,0 +1,15 @@
+# Dotfiles Configuration
+# Copy this file to config.toml and customize for your environment
+
+# Main code directory where projects are cloned
+CODE_FOLDER = "/Users/emma/Code"
+
+# Path to this dotfiles repository (auto-detected on init)
+DOTFILES_DIR = "/Users/emma/Code/dotfiles"
+
+# Preferred text editor
+EDITOR = "vim"
+
+# Shell type (zsh, bash, fish)
+SHELL_TYPE = "zsh"
+

@@ -1,0 +1,284 @@
+#!/usr/bin/env bash
+# Dotfiles configuration management tool
+
+set -euo pipefail
+
+# Get the directory where this script lives
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DOTFILES_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+CONFIG_FILE="${DOTFILES_ROOT}/config.toml"
+CONFIG_EXAMPLE="${DOTFILES_ROOT}/config.toml.example"
+TOML_PARSER="${DOTFILES_ROOT}/lib/toml-parser.sh"
+
+# Source the TOML parser
+if [[ ! -f "$TOML_PARSER" ]]; then
+    echo "Error: TOML parser not found at $TOML_PARSER" >&2
+    exit 1
+fi
+source "$TOML_PARSER"
+
+# Initialize config if it doesn't exist
+init_config() {
+    if [[ ! -f "$CONFIG_FILE" ]]; then
+        if [[ -f "$CONFIG_EXAMPLE" ]]; then
+            cp "$CONFIG_EXAMPLE" "$CONFIG_FILE"
+            echo "Initialized config from template: $CONFIG_FILE"
+            
+            # Auto-detect and set DOTFILES_DIR
+            toml_set "$CONFIG_FILE" "DOTFILES_DIR" "$DOTFILES_ROOT"
+            
+            # Auto-detect EDITOR if set
+            if [[ -n "${EDITOR:-}" ]]; then
+                toml_set "$CONFIG_FILE" "EDITOR" "$EDITOR"
+            fi
+            
+            # Auto-detect SHELL
+            if [[ -n "${SHELL:-}" ]]; then
+                local shell_name
+                shell_name=$(basename "$SHELL")
+                toml_set "$CONFIG_FILE" "SHELL_TYPE" "$shell_name"
+            fi
+        else
+            echo "Error: Template config not found at $CONFIG_EXAMPLE" >&2
+            exit 1
+        fi
+    fi
+}
+
+# Get command
+cmd_get() {
+    local key="$1"
+    
+    if [[ -z "$key" ]]; then
+        echo "Error: KEY required" >&2
+        echo "Usage: config get KEY" >&2
+        exit 1
+    fi
+    
+    local value
+    value=$(toml_get "$CONFIG_FILE" "$key")
+    
+    if [[ -z "$value" ]]; then
+        echo "Error: Key '$key' not found" >&2
+        exit 1
+    fi
+    
+    echo "$value"
+}
+
+# Set command
+cmd_set() {
+    local key="$1"
+    local value="$2"
+    
+    if [[ -z "$key" ]] || [[ -z "$value" ]]; then
+        echo "Error: KEY and VALUE required" >&2
+        echo "Usage: config set KEY VALUE" >&2
+        exit 1
+    fi
+    
+    # Expand tilde in paths
+    if [[ "$value" == ~* ]]; then
+        value="${value/#\~/$HOME}"
+    fi
+    
+    toml_set "$CONFIG_FILE" "$key" "$value"
+    echo "Set $key = $value"
+}
+
+# List command
+cmd_list() {
+    if [[ ! -f "$CONFIG_FILE" ]]; then
+        echo "Error: Config file not found. Run 'config init' first." >&2
+        exit 1
+    fi
+    
+    toml_list "$CONFIG_FILE"
+}
+
+# Edit command
+cmd_edit() {
+    local editor="${EDITOR:-vim}"
+    
+    # Try to get editor from config first
+    if [[ -f "$CONFIG_FILE" ]]; then
+        local config_editor
+        config_editor=$(toml_get "$CONFIG_FILE" "EDITOR" || echo "")
+        if [[ -n "$config_editor" ]]; then
+            editor="$config_editor"
+        fi
+    fi
+    
+    exec "$editor" "$CONFIG_FILE"
+}
+
+# Export command
+cmd_export() {
+    if [[ ! -f "$CONFIG_FILE" ]]; then
+        echo "Error: Config file not found. Run 'config init' first." >&2
+        exit 1
+    fi
+    
+    # Read all key-value pairs and output as export statements
+    while IFS='=' read -r key value; do
+        # Skip empty lines
+        [[ -z "$key" ]] && continue
+        
+        # Properly quote the value to handle spaces
+        echo "export ${key}=\"${value}\""
+    done < <(toml_list "$CONFIG_FILE")
+}
+
+# Validate command
+cmd_validate() {
+    local errors=0
+    
+    # Check if config file exists
+    if [[ ! -f "$CONFIG_FILE" ]]; then
+        echo "❌ Config file not found: $CONFIG_FILE"
+        echo "   Run 'config init' to create it."
+        return 1
+    fi
+    echo "✓ Config file exists: $CONFIG_FILE"
+    
+    # Required keys
+    local required_keys=("CODE_FOLDER" "DOTFILES_DIR" "EDITOR" "SHELL_TYPE")
+    
+    for key in "${required_keys[@]}"; do
+        if ! toml_has_key "$CONFIG_FILE" "$key"; then
+            echo "❌ Required key missing: $key"
+            ((errors++))
+        else
+            echo "✓ Required key present: $key"
+        fi
+    done
+    
+    # Validate directory paths exist
+    local dir_keys=("CODE_FOLDER" "DOTFILES_DIR")
+    
+    for key in "${dir_keys[@]}"; do
+        if toml_has_key "$CONFIG_FILE" "$key"; then
+            local path
+            path=$(toml_get "$CONFIG_FILE" "$key")
+            if [[ -d "$path" ]]; then
+                echo "✓ Directory exists: $key = $path"
+            else
+                echo "⚠️  Directory not found: $key = $path"
+                echo "   You may need to create it: mkdir -p \"$path\""
+            fi
+        fi
+    done
+    
+    # Validate EDITOR is executable
+    if toml_has_key "$CONFIG_FILE" "EDITOR"; then
+        local editor
+        editor=$(toml_get "$CONFIG_FILE" "EDITOR")
+        if command -v "$editor" &>/dev/null; then
+            echo "✓ Editor is executable: $editor"
+        else
+            echo "⚠️  Editor not found in PATH: $editor"
+        fi
+    fi
+    
+    # Validate SHELL_TYPE
+    if toml_has_key "$CONFIG_FILE" "SHELL_TYPE"; then
+        local shell_type
+        shell_type=$(toml_get "$CONFIG_FILE" "SHELL_TYPE")
+        case "$shell_type" in
+            bash|zsh|fish|sh)
+                echo "✓ Shell type is valid: $shell_type"
+                ;;
+            *)
+                echo "⚠️  Unusual shell type: $shell_type"
+                ;;
+        esac
+    fi
+    
+    if [[ $errors -eq 0 ]]; then
+        echo ""
+        echo "✓ Configuration is valid!"
+        return 0
+    else
+        echo ""
+        echo "❌ Configuration has $errors error(s)"
+        return 1
+    fi
+}
+
+# Show usage
+usage() {
+    cat << 'EOF'
+config - Dotfiles configuration management
+
+Usage:
+    config <command> [arguments]
+
+Commands:
+    get <KEY>           Get the value of a configuration variable
+    set <KEY> <VALUE>   Set a configuration variable
+    list                List all configuration variables
+    edit                Open config file in $EDITOR
+    export              Output shell-sourceable export statements
+    validate            Validate configuration
+    init                Initialize config from template
+    help                Show this help message
+
+Examples:
+    config get CODE_FOLDER
+    config set CODE_FOLDER ~/Development
+    config list
+    config edit
+    eval "$(config export)"    # Load config into current shell
+    config validate
+
+EOF
+}
+
+# Main command dispatcher
+main() {
+    # Always ensure config is initialized (except for help)
+    if [[ $# -eq 0 ]] || [[ "$1" == "help" ]] || [[ "$1" == "--help" ]] || [[ "$1" == "-h" ]]; then
+        usage
+        exit 0
+    fi
+    
+    local command="$1"
+    shift
+    
+    # Initialize config if needed (but not for init command itself)
+    if [[ "$command" != "init" ]]; then
+        init_config
+    fi
+    
+    case "$command" in
+        get)
+            cmd_get "$@"
+            ;;
+        set)
+            cmd_set "$@"
+            ;;
+        list)
+            cmd_list
+            ;;
+        edit)
+            cmd_edit
+            ;;
+        export)
+            cmd_export
+            ;;
+        validate)
+            cmd_validate
+            ;;
+        init)
+            init_config
+            ;;
+        *)
+            echo "Error: Unknown command '$command'" >&2
+            echo "Run 'config help' for usage information." >&2
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"
+
