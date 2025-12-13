@@ -1,10 +1,9 @@
 # Ideas for This Dotfiles Repo
 
 - [x] Create a config file and config command that manages variables for all the projects that we are going to build
-- [ ] Add a command that git clones all my git repos to the $CODE_FOLDER (usually /Users/emma/Code)
-
-- [ ] Add a bootstrap script (idempotent) that installs Homebrew, taps, and core CLI tools, with a dry-run mode.
-- [ ] Create a Brewfile or package manifest so machines can be rebuilt with a single install command.
+- [x] Add a command that git clones all my git repos to the $CODE_FOLDER (usually /Users/emma/Code)
+- [x] Add a bootstrap script (idempotent) that installs Homebrew, taps, and core CLI tools, with a dry-run mode.
+- [x] Create a Brewfile or package manifest so machines can be rebuilt with a single install command.
 - [ ] Wire up shell setup (zsh/fish) with a lean prompt, fzf/ripgrep helpers, completions, and sane defaults.
 - [ ] Define consistent editor configs (Neovim/VS Code) including formatter/linter defaults and language-specific snippets.
 - [ ] Introduce terminal ergonomics: tmux sessionizer, keybindings, themes, and clipboard integration for macOS/Linux.
@@ -17,7 +16,7 @@
 - [ ] Provide a font installer for Nerd Fonts/JetBrains Mono plus importable terminal profiles.
 - [ ] Build per-language runtime tooling via asdf/pyenv/nodenv with default global versions.
 - [ ] Set up container tooling defaults: Docker/Colima resource limits, buildx, and registry auth helpers.
-- [ ] Add a "doctor" command to verify required tools/versions and highlight config drift.
+- [x] Add a "doctor" command to verify required tools/versions and highlight config drift.
 - [ ] Offer a minimal headless/server bootstrap with SSH hardening and basic packages.
 - [ ] Configure prompt/theme sync across shells, tmux, and editors for consistent colors.
 - [ ] Add Git credential helpers (Keychain/1Password) and guidance on rotating tokens/keys.
