@@ -1,0 +1,330 @@
+#!/usr/bin/env bash
+# Doctor command - verify dotfiles setup health
+
+set -euo pipefail
+
+# Get the directory where this script lives
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DOTFILES_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+CONFIG_CMD="${SCRIPT_DIR}/config"
+BREWFILE="${DOTFILES_ROOT}/Brewfile"
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
+
+# Counters
+CHECKS_PASSED=0
+CHECKS_WARNED=0
+CHECKS_FAILED=0
+
+# Status helpers
+check_ok() {
+    echo -e "${GREEN}[ok]${NC} $*"
+    ((CHECKS_PASSED++))
+}
+
+check_warn() {
+    echo -e "${YELLOW}[!!]${NC} $*"
+    ((CHECKS_WARNED++))
+}
+
+check_fail() {
+    echo -e "${RED}[FAIL]${NC} $*"
+    ((CHECKS_FAILED++))
+}
+
+check_info() {
+    echo -e "${BLUE}[--]${NC} $*"
+}
+
+# Get config value silently
+get_config() {
+    "$CONFIG_CMD" get "$1" 2>/dev/null || echo ""
+}
+
+# Check if a command exists
+has_command() {
+    command -v "$1" &>/dev/null
+}
+
+# Section header
+section() {
+    echo ""
+    echo -e "${BLUE}$1${NC}"
+    echo "────────────────────────────────────────"
+}
+
+# Check: Configuration
+check_config() {
+    section "Configuration"
+    
+    local config_file="${DOTFILES_ROOT}/config.toml"
+    
+    if [[ -f "$config_file" ]]; then
+        check_ok "Config file exists"
+    else
+        check_fail "Config file missing - run 'config init'"
+        return
+    fi
+
+    # Check required keys
+    local required_keys=("CODE_FOLDER" "DOTFILES_DIR" "EDITOR" "SHELL_TYPE")
+    for key in "${required_keys[@]}"; do
+        local value
+        value=$(get_config "$key")
+        if [[ -n "$value" ]]; then
+            check_ok "$key = $value"
+        else
+            check_warn "$key not set"
+        fi
+    done
+
+    # Check GitHub token
+    local token
+    token=$(get_config "GITHUB_ACCESS_TOKEN")
+    if [[ -n "$token" ]]; then
+        check_ok "GITHUB_ACCESS_TOKEN is set"
+    else
+        check_warn "GITHUB_ACCESS_TOKEN not set - clone-repos won't work"
+    fi
+}
+
+# Check: Directories
+check_directories() {
+    section "Directories"
+    
+    local code_folder
+    code_folder=$(get_config "CODE_FOLDER")
+    if [[ -n "$code_folder" ]]; then
+        if [[ -d "$code_folder" ]]; then
+            check_ok "CODE_FOLDER exists: $code_folder"
+        else
+            check_warn "CODE_FOLDER does not exist: $code_folder"
+            check_info "  Run: mkdir -p \"$code_folder\""
+        fi
+    fi
+
+    local dotfiles_dir
+    dotfiles_dir=$(get_config "DOTFILES_DIR")
+    if [[ -n "$dotfiles_dir" ]]; then
+        if [[ -d "$dotfiles_dir" ]]; then
+            check_ok "DOTFILES_DIR exists: $dotfiles_dir"
+        else
+            check_fail "DOTFILES_DIR does not exist: $dotfiles_dir"
+        fi
+    fi
+}
+
+# Check: Homebrew
+check_homebrew() {
+    section "Homebrew"
+    
+    if has_command brew; then
+        check_ok "Homebrew installed"
+        
+        # Check brew doctor (quick check)
+        if brew doctor 2>&1 | grep -q "ready to brew"; then
+            check_ok "Homebrew healthy"
+        else
+            check_warn "Homebrew has issues - run 'brew doctor'"
+        fi
+    else
+        check_fail "Homebrew not installed - run 'bootstrap'"
+    fi
+}
+
+# Check: Required CLI tools
+check_tools() {
+    section "CLI Tools"
+    
+    local required_tools=("git" "curl" "jq")
+    local optional_tools=("gh" "fzf" "ripgrep" "bat" "fd" "eza")
+
+    for tool in "${required_tools[@]}"; do
+        if has_command "$tool"; then
+            local version
+            version=$("$tool" --version 2>/dev/null | head -1 || echo "installed")
+            check_ok "$tool: $version"
+        else
+            check_fail "$tool not installed (required)"
+        fi
+    done
+
+    for tool in "${optional_tools[@]}"; do
+        # Handle tool name vs command name differences
+        local cmd="$tool"
+        case "$tool" in
+            ripgrep) cmd="rg" ;;
+        esac
+        
+        if has_command "$cmd"; then
+            check_ok "$tool installed"
+        else
+            check_warn "$tool not installed - run 'bootstrap'"
+        fi
+    done
+}
+
+# Check: Git configuration
+check_git() {
+    section "Git Configuration"
+    
+    if ! has_command git; then
+        check_fail "Git not installed"
+        return
+    fi
+
+    local user_name
+    user_name=$(git config --global user.name 2>/dev/null || echo "")
+    if [[ -n "$user_name" ]]; then
+        check_ok "git user.name = $user_name"
+    else
+        check_warn "git user.name not set"
+        check_info "  Run: git config --global user.name \"Your Name\""
+    fi
+
+    local user_email
+    user_email=$(git config --global user.email 2>/dev/null || echo "")
+    if [[ -n "$user_email" ]]; then
+        check_ok "git user.email = $user_email"
+    else
+        check_warn "git user.email not set"
+        check_info "  Run: git config --global user.email \"you@example.com\""
+    fi
+
+    # Check for SSH key
+    if [[ -f "$HOME/.ssh/id_ed25519" ]] || [[ -f "$HOME/.ssh/id_rsa" ]]; then
+        check_ok "SSH key exists"
+    else
+        check_warn "No SSH key found"
+        check_info "  Run: ssh-keygen -t ed25519 -C \"your_email@example.com\""
+    fi
+}
+
+# Check: GitHub token validity
+check_github_token() {
+    section "GitHub API"
+    
+    local token
+    token=$(get_config "GITHUB_ACCESS_TOKEN")
+    
+    if [[ -z "$token" ]]; then
+        check_warn "GITHUB_ACCESS_TOKEN not configured"
+        return
+    fi
+
+    if ! has_command curl; then
+        check_warn "curl not installed, cannot verify token"
+        return
+    fi
+
+    local response
+    response=$(curl -s -o /dev/null -w "%{http_code}" \
+        -H "Authorization: token $token" \
+        "https://api.github.com/user" 2>/dev/null || echo "000")
+
+    case "$response" in
+        200)
+            check_ok "GitHub token is valid"
+            ;;
+        401)
+            check_fail "GitHub token is invalid or expired"
+            ;;
+        000)
+            check_warn "Could not reach GitHub API (network issue?)"
+            ;;
+        *)
+            check_warn "GitHub API returned status $response"
+            ;;
+    esac
+}
+
+# Print summary
+print_summary() {
+    echo ""
+    echo "════════════════════════════════════════"
+    echo -e "${BLUE}Summary${NC}"
+    echo "────────────────────────────────────────"
+    echo -e "  ${GREEN}Passed:${NC}  $CHECKS_PASSED"
+    echo -e "  ${YELLOW}Warnings:${NC} $CHECKS_WARNED"
+    echo -e "  ${RED}Failed:${NC}  $CHECKS_FAILED"
+    echo ""
+
+    if [[ $CHECKS_FAILED -eq 0 ]] && [[ $CHECKS_WARNED -eq 0 ]]; then
+        echo -e "${GREEN}✓ All checks passed! Your dotfiles setup is healthy.${NC}"
+    elif [[ $CHECKS_FAILED -eq 0 ]]; then
+        echo -e "${YELLOW}⚠ Setup is functional but has some warnings.${NC}"
+    else
+        echo -e "${RED}✗ Some checks failed. Run 'bootstrap' to fix issues.${NC}"
+    fi
+    echo ""
+}
+
+# Show usage
+usage() {
+    cat << 'EOF'
+doctor - Dotfiles health check
+
+Usage:
+    doctor [options]
+
+Options:
+    --help       Show this help message
+
+Description:
+    Verifies your dotfiles setup by checking:
+    - Configuration file and required values
+    - Required directories exist
+    - Homebrew installation and health
+    - CLI tools (required and optional)
+    - Git configuration
+    - GitHub token validity
+
+Examples:
+    doctor    # Run all health checks
+
+EOF
+}
+
+# Main
+main() {
+    # Parse arguments
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --help|-h)
+                usage
+                exit 0
+                ;;
+            *)
+                echo "Unknown option: $1" >&2
+                usage
+                exit 1
+                ;;
+        esac
+    done
+
+    echo ""
+    echo "╔═══════════════════════════════════════╗"
+    echo "║         Dotfiles Doctor               ║"
+    echo "╚═══════════════════════════════════════╝"
+
+    check_config
+    check_directories
+    check_homebrew
+    check_tools
+    check_git
+    check_github_token
+
+    print_summary
+
+    # Exit with error if any checks failed
+    if [[ $CHECKS_FAILED -gt 0 ]]; then
+        exit 1
+    fi
+}
+
+main "$@"

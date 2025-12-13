@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Bootstrap script for dotfiles - idempotent machine setup
+
+set -euo pipefail
+
+# Get the directory where this script lives
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DOTFILES_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+BREWFILE="${DOTFILES_ROOT}/Brewfile"
+CONFIG_CMD="${SCRIPT_DIR}/config"
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
+
+# State
+DRY_RUN=false
+
+# Logging helpers
+info() { echo -e "${BLUE}[info]${NC} $*"; }
+ok() { echo -e "${GREEN}[ok]${NC} $*"; }
+warn() { echo -e "${YELLOW}[warn]${NC} $*"; }
+error() { echo -e "${RED}[error]${NC} $*" >&2; }
+
+# Dry-run aware command execution
+run() {
+    if $DRY_RUN; then
+        echo -e "${YELLOW}[dry-run]${NC} $*"
+    else
+        "$@"
+    fi
+}
+
+# Check if running on macOS
+is_macos() {
+    [[ "$(uname -s)" == "Darwin" ]]
+}
+
+# Check if Homebrew is installed
+has_homebrew() {
+    command -v brew &>/dev/null
+}
+
+# Install Homebrew
+install_homebrew() {
+    if has_homebrew; then
+        ok "Homebrew already installed"
+        return 0
+    fi
+
+    if ! is_macos; then
+        warn "Homebrew install only supported on macOS"
+        return 1
+    fi
+
+    info "Installing Homebrew..."
+    if $DRY_RUN; then
+        echo -e "${YELLOW}[dry-run]${NC} Would install Homebrew via official script"
+    else
+        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+        
+        # Add Homebrew to PATH for Apple Silicon
+        if [[ -f "/opt/homebrew/bin/brew" ]]; then
+            eval "$(/opt/homebrew/bin/brew shellenv)"
+        fi
+    fi
+    ok "Homebrew installed"
+}
+
+# Install packages from Brewfile
+install_brewfile() {
+    if [[ ! -f "$BREWFILE" ]]; then
+        warn "Brewfile not found at $BREWFILE"
+        return 1
+    fi
+
+    info "Installing packages from Brewfile..."
+    if $DRY_RUN; then
+        echo -e "${YELLOW}[dry-run]${NC} Would run: brew bundle --file=$BREWFILE"
+        echo "  Packages to install:"
+        grep -E "^brew " "$BREWFILE" | sed 's/^/    /'
+    else
+        brew bundle --file="$BREWFILE" --no-lock
+    fi
+    ok "Brewfile packages installed"
+}
+
+# Initialize dotfiles config
+init_config() {
+    info "Initializing dotfiles configuration..."
+    if $DRY_RUN; then
+        echo -e "${YELLOW}[dry-run]${NC} Would run: $CONFIG_CMD init"
+    else
+        "$CONFIG_CMD" init
+    fi
+    ok "Configuration initialized"
+}
+
+# Setup fzf keybindings if installed
+setup_fzf() {
+    if ! command -v fzf &>/dev/null; then
+        return 0
+    fi
+
+    local fzf_install
+    if [[ -f "/opt/homebrew/opt/fzf/install" ]]; then
+        fzf_install="/opt/homebrew/opt/fzf/install"
+    elif [[ -f "/usr/local/opt/fzf/install" ]]; then
+        fzf_install="/usr/local/opt/fzf/install"
+    else
+        return 0
+    fi
+
+    info "Setting up fzf keybindings..."
+    if $DRY_RUN; then
+        echo -e "${YELLOW}[dry-run]${NC} Would run fzf install script"
+    else
+        "$fzf_install" --key-bindings --completion --no-update-rc --no-bash --no-fish
+    fi
+    ok "fzf configured"
+}
+
+# Show usage
+usage() {
+    cat << 'EOF'
+bootstrap - Dotfiles machine bootstrap
+
+Usage:
+    bootstrap [options]
+
+Options:
+    --dry-run    Show what would happen without making changes
+    --help       Show this help message
+
+Description:
+    Idempotent bootstrap script that:
+    - Installs Homebrew (macOS)
+    - Installs packages from Brewfile
+    - Initializes dotfiles configuration
+    - Sets up fzf keybindings
+
+Examples:
+    bootstrap              # Run full bootstrap
+    bootstrap --dry-run    # Preview what would happen
+
+EOF
+}
+
+# Main
+main() {
+    # Parse arguments
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --dry-run)
+                DRY_RUN=true
+                shift
+                ;;
+            --help|-h)
+                usage
+                exit 0
+                ;;
+            *)
+                error "Unknown option: $1"
+                usage
+                exit 1
+                ;;
+        esac
+    done
+
+    echo ""
+    echo "╔═══════════════════════════════════════╗"
+    echo "║       Dotfiles Bootstrap              ║"
+    echo "╚═══════════════════════════════════════╝"
+    echo ""
+
+    if $DRY_RUN; then
+        warn "Dry-run mode enabled - no changes will be made"
+        echo ""
+    fi
+
+    # Run bootstrap steps
+    install_homebrew
+    install_brewfile
+    init_config
+    setup_fzf
+
+    echo ""
+    ok "Bootstrap complete!"
+    
+    if $DRY_RUN; then
+        echo ""
+        info "Run without --dry-run to apply changes"
+    else
+        echo ""
+        info "Next steps:"
+        echo "  1. Run 'source ~/.zshrc' or restart your shell"
+        echo "  2. Run 'doctor' to verify your setup"
+        echo "  3. Run 'clone-repos' to clone your GitHub repositories"
+    fi
+}
+
+main "$@"
