@@ -13,3 +13,7 @@ EDITOR = "vim"
 # Shell type (zsh, bash, fish)
 SHELL_TYPE = "zsh"
 
+# GitHub configuration (for clone-repos command)
+GITHUB_USERNAME = ""
+GITHUB_ACCESS_TOKEN = ""
+
